@@ -97,12 +97,13 @@ final class InAppMessagingCoordinator {
 
     func start(customerId explicitId: String?, widgetContext: WidgetContext?) {
         lock.lock()
+        let changed = currentWidgetContext?.toJson() != widgetContext?.toJson()
         currentWidgetContext = widgetContext
         lock.unlock()
-        start(customerId: explicitId)
+        start(customerId: explicitId, widgetContextChanged: changed)
     }
 
-    func start(customerId explicitId: String?) {
+    func start(customerId explicitId: String?, widgetContextChanged: Bool = false) {
         // Spelled out rather than written as `explicitId ?? GameballApp...currentCustomerId`.
         // That property synchronises on the app's own serial queue, and `notifyCustomerChanged`
         // runs *inside* that queue — reading it there deadlocks. `??` happens to short-circuit,
@@ -129,6 +130,8 @@ final class InAppMessagingCoordinator {
 
         // Idempotent for the same customer.
         if let existing = existing, existingId == customerId, existing.isStarted {
+            // The same customer keeps its session and gets no sync, so a changed context syncs here, as in setWidgetContext
+            if widgetContextChanged { existing.resync() }
             return
         }
 
@@ -350,7 +353,8 @@ public extension GameballApp {
 
     /// Opts in to in-app messaging.
     ///
-    /// Idempotent for the same customer. A different customer refetches and resets caps, so the
+    /// Idempotent for the same customer: a second call keeps the session, and syncs again only
+    /// when its widget context changed. A different customer refetches and resets caps, so the
     /// host need not stop first. Safe to call before `initializeCustomer`: the module starts as
     /// soon as a customer is identified.
     ///

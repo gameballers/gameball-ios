@@ -251,6 +251,22 @@ final class PublicAPITests: XCTestCase {
         XCTAssertEqual(harness.source?.fetchCount, 1)
     }
 
+    func testStartingAgainForTheSameCustomerSyncsAgainOnlyWhenTheWidgetContextChanged() {
+        let harness = IAMEndToEndHarness()
+        InAppMessagingCoordinator.shared.serviceBuilderOverride = { customerId in
+            return harness.makeService(customerId: customerId)
+        }
+        app.startInAppMessaging(customerId: "cust-1", widgetContext: WidgetContext(["branch": "B1"]))
+
+        app.startInAppMessaging(customerId: "cust-1", widgetContext: WidgetContext(["branch": "B2"]))
+        harness.service?.settle()
+        XCTAssertEqual(harness.source?.fetchCount, 2)
+
+        app.startInAppMessaging(customerId: "cust-1", widgetContext: WidgetContext(["branch": "B2"]))
+        harness.service?.settle()
+        XCTAssertEqual(harness.source?.fetchCount, 2)
+    }
+
     func testAWidgetContextSetBeforeStartIsIgnored() {
         let logs = capturingIAMLog {
             self.app.setInAppMessagingWidgetContext(WidgetContext(["branch": "B1"]))
