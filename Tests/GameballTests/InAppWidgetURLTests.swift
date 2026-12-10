@@ -11,13 +11,15 @@ final class InAppWidgetURLTests: XCTestCase {
 
     private func url(customerId: String? = "cust-1",
                      apiKey: String = "api-key",
-                     sessionToken: String? = nil) -> URL? {
+                     sessionToken: String? = nil,
+                     widgetContext: String? = nil) -> URL? {
         return GameballApp.inAppWidgetURL(base: "https://m.gameball.app",
                                           customerId: customerId,
                                           language: "en",
                                           apiKey: apiKey,
                                           sessionToken: sessionToken,
-                                          openDetail: "details_wheel_9645")
+                                          openDetail: "details_wheel_9645",
+                                          widgetContext: widgetContext)
     }
 
     /// A value as the widget reads it: form decoding, where a raw `+` is a space.
@@ -50,6 +52,21 @@ final class InAppWidgetURLTests: XCTestCase {
         XCTAssertEqual(widgetReads("hideNavigation", in: composed), "true")
         XCTAssertEqual(widgetReads("os", in: composed), "iOS")
         XCTAssertEqual(widgetReads("lang", in: composed), "en")
+    }
+
+    func testTheGameUrlCarriesTheWidgetContextItIsGiven() {
+        XCTAssertEqual(widgetReads("context", in: url(widgetContext: "{\"branch\":\"B2\"}")),
+                       "{\"branch\":\"B2\"}")
+        XCTAssertNil(widgetReads("context", in: url()))
+    }
+
+    func testTheWidgetContextIsEncodedOnceSoTheWidgetReadsBackTheSameJson() {
+        let json = "{\"brand\":\"Café & Co\",\"branch\":\"B1\"}"
+        let composed = url(widgetContext: json)
+
+        XCTAssertEqual(widgetReads("context", in: composed), json)
+        // A space is %20 and never +
+        XCTAssertFalse(composed?.absoluteString.contains("+") ?? true)
     }
 
     func testASessionTokenIsSentOnlyWhenThereIsOne() {

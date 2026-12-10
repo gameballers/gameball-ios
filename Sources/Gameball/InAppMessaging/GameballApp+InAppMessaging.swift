@@ -68,6 +68,7 @@ final class InAppMessagingCoordinator {
     /// soon as `initializeCustomer` identifies one.
     private var wantsToStart = false
     private var observersRegistered = false
+    private var currentWidgetContext: WidgetContext?
 
     /// Test-only override for the service assembly.
     ///
@@ -85,6 +86,20 @@ final class InAppMessagingCoordinator {
         let current = service
         lock.unlock()
         return current?.isStarted ?? false
+    }
+
+    /// The widget context messaging runs with. Read when a game opens, so a context changed after start reaches the next one.
+    var widgetContext: WidgetContext? {
+        lock.lock()
+        defer { lock.unlock() }
+        return currentWidgetContext
+    }
+
+    func start(customerId explicitId: String?, widgetContext: WidgetContext?) {
+        lock.lock()
+        currentWidgetContext = widgetContext
+        lock.unlock()
+        start(customerId: explicitId)
     }
 
     func start(customerId explicitId: String?) {
@@ -176,6 +191,7 @@ final class InAppMessagingCoordinator {
         serviceCustomerId = nil
         wantsToStart = false
         serviceBuilderOverride = nil
+        currentWidgetContext = nil
         lock.unlock()
 
         current?.stop()
@@ -317,9 +333,11 @@ public extension GameballApp {
     /// host need not stop first. Safe to call before `initializeCustomer`: the module starts as
     /// soon as a customer is identified.
     ///
-    /// - Parameter customerId: Defaults to the customer already identified with the SDK.
-    func startInAppMessaging(customerId: String? = nil) {
-        InAppMessagingCoordinator.shared.start(customerId: customerId)
+    /// - Parameters:
+    ///   - customerId: Defaults to the customer already identified with the SDK.
+    ///   - widgetContext: The widget context for games a message opens; without one, items targeted at a context are hidden.
+    func startInAppMessaging(customerId: String? = nil, widgetContext: WidgetContext? = nil) {
+        InAppMessagingCoordinator.shared.start(customerId: customerId, widgetContext: widgetContext)
     }
 
     /// Opts out: dismisses what is showing, flushes telemetry, clears per-customer state.
@@ -377,8 +395,8 @@ extension GameballApp {
     /// Builds the widget URL for a campaign an in-app message opens.
     ///
     /// The campaign supplies only `openDetail`. Everything identifying — api key, customer,
-    /// locale, platform, session token — comes from SDK state, which is why the campaign payload
-    /// never carries a URL.
+    /// locale, platform, session token, widget context — comes from SDK state, which is why the
+    /// campaign payload never carries a URL.
     ///
     /// The host is resolved as configured, then production. `showProfile` takes one per call and
     /// still overrides it there; messaging has no caller to take one from, so without the
@@ -395,7 +413,8 @@ extension GameballApp {
                               language: LanguageHelper.resolveLanguage(),
                               apiKey: NetworkManager.shared().APIKey,
                               sessionToken: app.currentSessionToken,
-                              openDetail: openDetail)
+                              openDetail: openDetail,
+                              widgetContext: InAppMessagingCoordinator.shared.widgetContext?.toJson())
     }
 
     /// The same URL from explicit values rather than SDK state, so the composition is testable.
@@ -404,7 +423,8 @@ extension GameballApp {
                                language: String,
                                apiKey: String,
                                sessionToken: String?,
-                               openDetail: String) -> URL? {
+                               openDetail: String,
+                               widgetContext: String? = nil) -> URL? {
         guard var components = URLComponents(string: base) else {
             iamLog("could not compose a widget url from base '\(base)'")
             return nil
@@ -421,6 +441,9 @@ extension GameballApp {
         ]
         if let token = sessionToken, !token.isEmpty {
             items.append(URLQueryItem(name: "sessionToken", value: token))
+        }
+        if let widgetContext = widgetContext {
+            items.append(URLQueryItem(name: "context", value: widgetContext))
         }
         // Each value encoded once, leaving only the unreserved characters raw — what the profile
         // widget has done since 3.3.2. `queryItems` leaves a `+` raw, and the widget reads that as

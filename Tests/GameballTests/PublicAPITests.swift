@@ -195,4 +195,25 @@ final class PublicAPITests: XCTestCase {
         InAppMessagingCoordinator.shared.notifyEvents(["place_order": ["price": 100]])
         XCTAssertFalse(app.isInAppMessagingStarted)
     }
+
+    // MARK: - Widget context
+
+    /// The `context` query value of `url` as the widget reads it.
+    private func context(in url: URL?) -> String? {
+        guard let url = url,
+              let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                .percentEncodedQueryItems else { return nil }
+        return items.first(where: { $0.name == "context" })?.value?.removingPercentEncoding
+    }
+
+    func testAGameOpensWithTheWidgetContextFromTheMessagingOptions() {
+        InAppMessagingCoordinator.shared.serviceBuilderOverride = { customerId in
+            return IAMEndToEndHarness().makeService(customerId: customerId)
+        }
+
+        app.startInAppMessaging(customerId: "cust-1", widgetContext: WidgetContext(["branch": "B2"]))
+
+        XCTAssertEqual(context(in: GameballApp.inAppWidgetURL(openDetail: "details_wheel_9645")),
+                       "{\"branch\":\"B2\"}")
+    }
 }
