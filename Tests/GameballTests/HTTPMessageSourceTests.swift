@@ -11,12 +11,21 @@ final class RecordingTransport: IAMTransport {
     var outcomes: [IAMHTTPOutcome] = []
     private(set) var paths: [String] = []
     private(set) var bodies: [[String: Any]] = []
+    private(set) var sentHeaders: [[String: String]] = []
 
     var postCount: Int { return paths.count }
     var lastBody: [String: Any]? { return bodies.last }
 
     init(outcomes: [IAMHTTPOutcome] = []) {
         self.outcomes = outcomes
+    }
+
+    func post(path: String,
+              body: [String: Any],
+              headers: [String: String],
+              completion: @escaping (IAMHTTPOutcome) -> Void) {
+        sentHeaders.append(headers)
+        post(path: path, body: body, completion: completion)
     }
 
     func post(path: String,
@@ -180,5 +189,47 @@ final class HTTPMessageSourceTests: XCTestCase {
         language = "ar"
         _ = fetch(source)
         XCTAssertEqual(transport.lastBody?["locale"] as? String, "ar")
+    }
+
+    // MARK: - Widget context
+
+    private func makeSource(_ transport: IAMTransport,
+                            widgetContext: @escaping () -> String?) -> HTTPMessageSource {
+        return HTTPMessageSource(transport: transport,
+                                 appVersion: "1.2.3",
+                                 sdkVersion: "3.3.0",
+                                 locale: { "en" },
+                                 widgetContext: widgetContext)
+    }
+
+    func testTheWidgetContextGoesInTheXGbContextHeaderPercentEncodedOnce() {
+        let transport = RecordingTransport(outcomes: [.success(Data("{}".utf8))])
+        let json = "{\"branch\":\"Café Zamalek & Co\",\"city\":\"القاهرة\"}"
+        _ = fetch(makeSource(transport, widgetContext: { json }))
+
+        let header = transport.sentHeaders.last?["x-gb-context"]
+        XCTAssertEqual(header?.removingPercentEncoding, json)
+        // Like encodeURIComponent: a space is %20 and never +
+        XCTAssertTrue(header?.contains("Caf%C3%A9%20Zamalek%20%26%20Co") ?? false, "\(header ?? "no header")")
+    }
+
+    func testNoWidgetContextSendsNoHeader() {
+        let transport = RecordingTransport(outcomes: [.success(Data("{}".utf8))])
+        _ = fetch(makeSource(transport))
+
+        XCTAssertNil(transport.sentHeaders.last?["x-gb-context"])
+    }
+
+    func testTheWidgetContextIsReadAtEverySync() {
+        let transport = RecordingTransport(outcomes: [.success(Data("{}".utf8))])
+        var current = "{\"branch\":\"B1\"}"
+        let source = makeSource(transport, widgetContext: { current })
+
+        _ = fetch(source)
+        current = "{\"branch\":\"B2\"}"
+        _ = fetch(source)
+
+        XCTAssertEqual(transport.sentHeaders.map { $0["x-gb-context"]?.removingPercentEncoding },
+                       ["{\"branch\":\"B1\"}", "{\"branch\":\"B2\"}"])
     }
 }

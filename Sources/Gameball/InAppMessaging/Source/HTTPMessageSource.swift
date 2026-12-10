@@ -18,13 +18,17 @@ final class HTTPMessageSource: MessageSource {
     /// preferred language and before the host switches language mid-session. A value
     /// captured then asked for the wrong locale for the rest of the run.
     private let locale: () -> String
+    /// The widget context as JSON. Read at every sync, so a context changed after start reaches the next one.
+    private let widgetContext: () -> String?
 
     init(transport: IAMTransport, appVersion: String, sdkVersion: String,
-         locale: @escaping () -> String) {
+         locale: @escaping () -> String,
+         widgetContext: @escaping () -> String? = { nil }) {
         self.transport = transport
         self.appVersion = appVersion
         self.sdkVersion = sdkVersion
         self.locale = locale
+        self.widgetContext = widgetContext
     }
 
     /// A constant locale. For tests and for hosts that pin the language for the whole run.
@@ -41,7 +45,14 @@ final class HTTPMessageSource: MessageSource {
             "sdkVersion": sdkVersion
         ]
 
-        transport.post(path: IAMEndpoint.sync, body: body) { outcome in
+        var headers: [String: String] = [:]
+        // Percent-encoded like the widget's encodeURIComponent, which is how the backend reads it
+        if let context = widgetContext(),
+           let encoded = context.addingPercentEncoding(withAllowedCharacters: HTTPMessageSource.encodeURIComponentAllowed) {
+            headers["x-gb-context"] = encoded
+        }
+
+        transport.post(path: IAMEndpoint.sync, body: body, headers: headers) { outcome in
             switch outcome {
             case .success(let data):
                 let result = MessageParser.parseSyncResponse(data)
@@ -63,4 +74,8 @@ final class HTTPMessageSource: MessageSource {
             }
         }
     }
+
+    /// The characters `encodeURIComponent` leaves unescaped.
+    private static let encodeURIComponentAllowed = CharacterSet(
+        charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.!~*'()")
 }

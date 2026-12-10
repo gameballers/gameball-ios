@@ -104,6 +104,27 @@ final class IAMHTTPClientTests: XCTestCase {
         XCTAssertEqual(IAMHTTPStub.lastRequest?.allHTTPHeaderFields?["APIKey"], "second")
     }
 
+    func testExtraHeadersReachTheRequest() {
+        IAMHTTPStub.replies = [.status(200)]
+        let done = expectation(description: "post completed")
+        makeClient().post(path: IAMEndpoint.sync,
+                          body: ["customerId": "cust-1"],
+                          headers: ["x-gb-context": "%7B%22branch%22%3A%22B2%22%7D"]) { _ in
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 5)
+
+        XCTAssertEqual(IAMHTTPStub.lastRequest?.allHTTPHeaderFields?["x-gb-context"],
+                       "%7B%22branch%22%3A%22B2%22%7D")
+    }
+
+    func testAPostWithoutHeadersSendsNoWidgetContext() {
+        IAMHTTPStub.replies = [.status(200)]
+        _ = post(makeClient())
+
+        XCTAssertNil(IAMHTTPStub.lastRequest?.allHTTPHeaderFields?["x-gb-context"])
+    }
+
     // MARK: - Body
 
     func testBodyCarriesCustomerIdAndPlatformOne() {

@@ -36,6 +36,22 @@ protocol IAMTransport: AnyObject {
     func post(path: String,
               body: [String: Any],
               completion: @escaping (IAMHTTPOutcome) -> Void)
+
+    /// The same post with extra request headers, which only the sync sends.
+    func post(path: String,
+              body: [String: Any],
+              headers: [String: String],
+              completion: @escaping (IAMHTTPOutcome) -> Void)
+}
+
+extension IAMTransport {
+    // Transports with no use for headers, such as the test doubles, implement only the plain post
+    func post(path: String,
+              body: [String: Any],
+              headers: [String: String],
+              completion: @escaping (IAMHTTPOutcome) -> Void) {
+        post(path: path, body: body, completion: completion)
+    }
 }
 
 /// `URLSession` transport for the three in-app messaging endpoints.
@@ -68,6 +84,13 @@ final class IAMHTTPClient: IAMTransport {
 
     func post(path: String,
               body: [String: Any],
+              completion: @escaping (IAMHTTPOutcome) -> Void) {
+        post(path: path, body: body, headers: [:], completion: completion)
+    }
+
+    func post(path: String,
+              body: [String: Any],
+              headers: [String: String],
               completion: @escaping (IAMHTTPOutcome) -> Void) {
         // Scheme and host are checked explicitly. `URL(string:)` alone is not enough: it
         // accepts strings with spaces and no scheme, which then produce a request that can
@@ -116,6 +139,9 @@ final class IAMHTTPClient: IAMTransport {
         request.setValue(apiKey(), forHTTPHeaderField: "APIKey")
         request.setValue(SDKInfo.userAgent, forHTTPHeaderField: "x-gb-agent")
         request.setValue(language(), forHTTPHeaderField: "lang")
+        for (name, value) in headers {
+            request.setValue(value, forHTTPHeaderField: name)
+        }
 
         session.dataTask(with: request) { data, response, error in
             completion(IAMHTTPClient.outcome(data: data, response: response,

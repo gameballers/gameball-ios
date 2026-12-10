@@ -88,7 +88,7 @@ final class InAppMessagingCoordinator {
         return current?.isStarted ?? false
     }
 
-    /// The widget context messaging runs with. Read when a game opens, so a context changed after start reaches the next one.
+    /// The widget context messaging runs with. Read at every sync and when a game opens, so a context changed after start reaches the next one.
     var widgetContext: WidgetContext? {
         lock.lock()
         defer { lock.unlock() }
@@ -238,7 +238,8 @@ final class InAppMessagingCoordinator {
             source: HTTPMessageSource(transport: transport,
                                       appVersion: appVersion,
                                       sdkVersion: SDKInfo.version,
-                                      locale: { LanguageHelper.resolveLanguage() }),
+                                      locale: { LanguageHelper.resolveLanguage() },
+                                      widgetContext: { InAppMessagingCoordinator.shared.widgetContext?.toJson() }),
             presenter: presenter,
             analytics: BatchedMessageAnalytics(transport: transport,
                                                store: store,
@@ -335,7 +336,7 @@ public extension GameballApp {
     ///
     /// - Parameters:
     ///   - customerId: Defaults to the customer already identified with the SDK.
-    ///   - widgetContext: The widget context for games a message opens; without one, items targeted at a context are hidden.
+    ///   - widgetContext: The widget context messages are synced for and the games they open get; without one, items targeted at a context are hidden.
     func startInAppMessaging(customerId: String? = nil, widgetContext: WidgetContext? = nil) {
         InAppMessagingCoordinator.shared.start(customerId: customerId, widgetContext: widgetContext)
     }
