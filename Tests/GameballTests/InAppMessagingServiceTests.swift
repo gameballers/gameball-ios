@@ -1791,6 +1791,38 @@ final class InAppMessagingServiceTests: XCTestCase {
         XCTAssertEqual(presenter.presentedMessages.map { $0.id }, ["1"], "retried or not, a re-sync starts no session")
     }
 
+    func testAReSyncThatOvertakesTheSessionsSyncEvaluatesSessionStartOnItsAnswer() {
+        let source = HeldMessageSource()
+        let service = makeService(source: source)
+        service.start(); drain(service)
+        service.resync(); drain(service)
+        XCTAssertEqual(source.held.count, 2)
+
+        source.held[0](.success(result([makeCampaign(campaignId: 1)])))
+        drain(service)
+        XCTAssertTrue(presenter.presentedMessages.isEmpty, "the overtaken answer is dropped")
+
+        source.held[1](.success(result([makeCampaign(campaignId: 2)])))
+        drain(service)
+        XCTAssertEqual(presenter.presentedMessages.map { $0.id }, ["2"])
+    }
+
+    func testAReSyncThatReplacesABookedSessionRetryEvaluatesSessionStart() {
+        let source = ScriptedMessageSource([
+            .failure(IAMSyncError.retryable(status: 503)),
+            .success(result([makeCampaign(campaignId: 1)]))
+        ])
+        // Long enough that the re-sync starts before the retry fires
+        let service = makeService(source: source, syncRetryDelays: [0.2])
+        service.start(); drain(service)
+        service.resync(); drain(service)
+
+        settleRetries(service, for: 0.5)
+
+        XCTAssertEqual(source.fetchCount, 2, "the re-sync replaced the retry")
+        XCTAssertEqual(presenter.presentedMessages.map { $0.id }, ["1"])
+    }
+
     func testAReSyncBeforeStartDoesNothing() {
         let source = StubMessageSource(result: .success(result([makeCampaign()])))
         let service = makeService(source: source)
