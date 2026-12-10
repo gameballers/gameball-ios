@@ -157,6 +157,26 @@ final class InAppMessagingCoordinator {
         current?.stop()
     }
 
+    /// Swaps the widget context, so later games, syncs and customer changes use it, then syncs again.
+    func setWidgetContext(_ widgetContext: WidgetContext?) {
+        lock.lock()
+        let current = service
+        lock.unlock()
+        // Asked outside the lock: isStarted waits on the service's queue, where a sync reads this context under the lock
+        guard let running = current, running.isStarted else {
+            iamLog("setInAppMessagingWidgetContext was called before startInAppMessaging; ignoring it")
+            return
+        }
+
+        lock.lock()
+        // Apps may set it on every screen; the same context needs no new sync
+        let changed = currentWidgetContext?.toJson() != widgetContext?.toJson()
+        if changed { currentWidgetContext = widgetContext }
+        lock.unlock()
+
+        if changed { running.resync() }
+    }
+
     // MARK: - Host wiring
 
     /// Called from `initializeCustomer`. No-op unless the host opted in.
@@ -336,9 +356,14 @@ public extension GameballApp {
     ///
     /// - Parameters:
     ///   - customerId: Defaults to the customer already identified with the SDK.
-    ///   - widgetContext: The widget context messages are synced for and the games they open get; without one, items targeted at a context are hidden.
+    ///   - widgetContext: The widget context messages are synced for and the games they open get; without one, items targeted at a context are hidden. Change it later with `setInAppMessagingWidgetContext(_:)`.
     func startInAppMessaging(customerId: String? = nil, widgetContext: WidgetContext? = nil) {
         InAppMessagingCoordinator.shared.start(customerId: customerId, widgetContext: widgetContext)
+    }
+
+    /// Changes the widget context and syncs messages again for it, e.g. when the customer picks another branch; ignored until `startInAppMessaging`.
+    func setInAppMessagingWidgetContext(_ widgetContext: WidgetContext?) {
+        InAppMessagingCoordinator.shared.setWidgetContext(widgetContext)
     }
 
     /// Opts out: dismisses what is showing, flushes telemetry, clears per-customer state.

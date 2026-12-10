@@ -216,4 +216,47 @@ final class PublicAPITests: XCTestCase {
         XCTAssertEqual(context(in: GameballApp.inAppWidgetURL(openDetail: "details_wheel_9645")),
                        "{\"branch\":\"B2\"}")
     }
+
+    func testANewWidgetContextSyncsAgainReachesTheNextGameAndSurvivesACustomerChange() {
+        var harnesses: [IAMEndToEndHarness] = []
+        InAppMessagingCoordinator.shared.serviceBuilderOverride = { customerId in
+            let harness = IAMEndToEndHarness()
+            harnesses.append(harness)
+            return harness.makeService(customerId: customerId)
+        }
+        app.startInAppMessaging(customerId: "cust-1", widgetContext: WidgetContext(["branch": "B1"]))
+
+        app.setInAppMessagingWidgetContext(WidgetContext(["branch": "B2"]))
+        harnesses[0].service?.settle()
+        XCTAssertEqual(harnesses[0].source?.fetchCount, 2)
+        XCTAssertEqual(context(in: GameballApp.inAppWidgetURL(openDetail: "details_wheel_9645")),
+                       "{\"branch\":\"B2\"}")
+
+        InAppMessagingCoordinator.shared.notifyCustomerChanged("cust-2")
+        XCTAssertEqual(harnesses.count, 2)
+        XCTAssertEqual(context(in: GameballApp.inAppWidgetURL(openDetail: "details_wheel_9645")),
+                       "{\"branch\":\"B2\"}")
+    }
+
+    func testTheSameWidgetContextAgainDoesNotSync() {
+        let harness = IAMEndToEndHarness()
+        InAppMessagingCoordinator.shared.serviceBuilderOverride = { customerId in
+            return harness.makeService(customerId: customerId)
+        }
+        app.startInAppMessaging(customerId: "cust-1", widgetContext: WidgetContext(["branch": "B1"]))
+
+        app.setInAppMessagingWidgetContext(WidgetContext(["branch": "B1"]))
+        harness.service?.settle()
+
+        XCTAssertEqual(harness.source?.fetchCount, 1)
+    }
+
+    func testAWidgetContextSetBeforeStartIsIgnored() {
+        let logs = capturingIAMLog {
+            self.app.setInAppMessagingWidgetContext(WidgetContext(["branch": "B1"]))
+        }
+
+        XCTAssertNil(InAppMessagingCoordinator.shared.widgetContext)
+        XCTAssertTrue(logs.contains { $0.contains("before startInAppMessaging") }, "\(logs)")
+    }
 }

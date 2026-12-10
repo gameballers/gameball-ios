@@ -89,6 +89,7 @@ final class CompatibilityTests: XCTestCase {
 
         InAppMessagingCoordinator.shared.notifyCustomerChanged("cust-1")
         InAppMessagingCoordinator.shared.notifyEvents(["e": [:]])
+        app.setInAppMessagingWidgetContext(WidgetContext(["branch": "B1"]))
 
         XCTAssertEqual(built, 0, "a service was assembled without the host opting in")
         XCTAssertFalse(app.isInAppMessagingStarted)

@@ -57,6 +57,10 @@ final class InAppMessagingService {
     private var runnerUpBehindWinner: (winner: CampaignKey, campaign: InAppMessageCampaign)?
     /// Retries taken for the current session. Reset when a session begins and when a sync lands.
     private var syncAttempt = 0
+    /// Counts syncs, so one that lands after a newer one started is dropped.
+    private var syncGeneration = 0
+    /// Set by a re-sync until a sync lands, which then drops what waits for the old widget context.
+    private var widgetContextChanged = false
 
     // MARK: - State, confined to `queue`
 
@@ -278,7 +282,7 @@ final class InAppMessagingService {
     /// Costs nothing on the happy path: no timer is scheduled when a sync succeeds.
     ///
     /// Must run on `queue`.
-    private func scheduleSyncRetry(after error: Error) {
+    private func scheduleSyncRetry(after error: Error, generation: Int, startsSession: Bool) {
         guard let syncError = error as? IAMSyncError, case .retryable = syncError else { return }
 
         // The cushion. `campaigns` is whatever survived the cache fallback just above.
@@ -296,9 +300,11 @@ final class InAppMessagingService {
         iamLog("sync failed and nothing is cached; retrying in \(delay)s (attempt \(attempt + 1))")
 
         queue.asyncAfter(deadline: .now() + delay) { [weak self] in
-            guard let self = self, self.started else { return }
+            guard let self = self, self.started, generation == self.syncGeneration else { return }
             self.source.fetch(customerId: self.customerId) { [weak self] result in
-                self?.perform { self?.applySync(result) }
+                self?.perform {
+                    self?.applySync(result, generation: generation, startsSession: startsSession)
+                }
             }
         }
     }
@@ -319,15 +325,46 @@ final class InAppMessagingService {
 
         // Issued first so the request is in flight while local state is read: the stored history
         // gates the decision, not the request.
-        source.fetch(customerId: customerId) { [weak self] result in
-            guard let self = self else { return }
-            self.perform { self.applySync(result) }
-        }
+        sync(startsSession: true)
         cap.load()
     }
 
+    /// Syncs again for a new widget context: drops what the old one held and cached, keeps history and what still waits, starts no session.
+    func resync() {
+        perform {
+            guard self.started else { return }
+            iamLog("widget context changed; syncing again")
+            self.campaigns = []
+            self.campaignsFromCache = false
+            self.cache.clear()
+            self.variables.setPersistableTokens([])
+            self.syncAttempt = 0
+            self.widgetContextChanged = true
+            self.sync(startsSession: false)
+        }
+    }
+
+    /// Fetches and applies the campaigns; only a session's own sync evaluates session start. Must run on `queue`.
+    private func sync(startsSession: Bool) {
+        syncGeneration += 1
+        let generation = syncGeneration
+        source.fetch(customerId: customerId) { [weak self] result in
+            guard let self = self else { return }
+            self.perform {
+                self.applySync(result, generation: generation, startsSession: startsSession)
+            }
+        }
+    }
+
     /// Must run on `queue`.
-    private func applySync(_ result: Result<SyncResult, Error>) {
+    private func applySync(_ result: Result<SyncResult, Error>, generation: Int, startsSession: Bool) {
+        // A newer sync started meanwhile, for a newer context or session; its answer wins
+        guard generation == syncGeneration else {
+            // The session still started, so its start is judged on what the newer sync holds
+            if startsSession { evaluate(.sessionStart) }
+            return
+        }
+
         switch result {
         case .success(let value):
             // A successful sync always wins, including an empty one — a customer whose campaigns
@@ -353,7 +390,12 @@ final class InAppMessagingService {
                 cooldown = cached.cooldown
                 quietHours = cached.quietHours
             }
-            scheduleSyncRetry(after: error)
+            scheduleSyncRetry(after: error, generation: generation, startsSession: startsSession)
+        }
+
+        if widgetContextChanged {
+            widgetContextChanged = false
+            dropWaitingNoLongerOffered()
         }
 
         // Narrow what personalisation may write to disk to the tokens actually referenced.
@@ -365,8 +407,23 @@ final class InAppMessagingService {
 
         let held = campaigns
         prefetcher.warm(campaigns: held) { [weak self] in
-            guard let self = self else { return }
+            guard let self = self, startsSession else { return }
             self.perform { self.evaluate(.sessionStart) }
+        }
+    }
+
+    /// What waits was chosen for the old widget context: it stays only if the new sync still offers it. Must run on `queue`.
+    private func dropWaitingNoLongerOffered() {
+        let offered = Set(campaigns.map { $0.key })
+        deferred = deferred.filter { waiting in
+            guard offered.contains(waiting.key) else {
+                iamLog("dropping deferred \(waiting.key): the new widget context does not offer it")
+                return false
+            }
+            return true
+        }
+        if let stash = runnerUpBehindWinner, !offered.contains(stash.campaign.key) {
+            runnerUpBehindWinner = nil
         }
     }
 

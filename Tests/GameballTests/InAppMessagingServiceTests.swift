@@ -1624,4 +1624,179 @@ final class InAppMessagingServiceTests: XCTestCase {
 
         XCTAssertEqual(presenter.presentedMessages.count, 2)
     }
+
+    // MARK: - Re-sync after a widget context change
+
+    /// Holds every fetch's completion, so a test decides when, and in what order, syncs land.
+    private final class HeldMessageSource: MessageSource {
+        private(set) var held: [(Result<SyncResult, Error>) -> Void] = []
+
+        func fetch(customerId: String, completion: @escaping (Result<SyncResult, Error>) -> Void) {
+            held.append(completion)
+        }
+    }
+
+    private let onX = MessageTrigger.event(name: "x", filters: [])
+
+    func testAReSyncReplacesTheHeldMessagesWithoutStartingASession() {
+        let source = ScriptedMessageSource([
+            .success(result([makeCampaign(campaignId: 1)])),
+            .success(result([makeCampaign(campaignId: 1), makeCampaign(campaignId: 2, trigger: onX)]))
+        ])
+        let service = makeService(source: source)
+        service.start(); drain(service)
+        presenter.reportShown(); presenter.reportDismissed(); drain(service)
+
+        service.resync(); drain(service)
+        XCTAssertEqual(source.fetchCount, 2)
+        XCTAssertEqual(presenter.presentedMessages.map { $0.id }, ["1"],
+                       "no session starts, so app-open messages don't fire again")
+
+        service.onCustomEvent(name: "x", properties: [:]); drain(service)
+        XCTAssertEqual(presenter.presentedMessages.map { $0.id }, ["1", "2"])
+    }
+
+    func testAMessageWaitingForTheScreenStillShowsIfTheReSyncOffersIt() {
+        presenter.obstacle = .noSurface
+        let (service, _) = startedService([makeCampaign(campaignId: 1)])
+        XCTAssertEqual(service.deferredMessages.map { $0.campaignId }, [1])
+
+        service.resync(); drain(service)
+        presenter.obstacle = nil
+        service.onDisplayOpportunity(); drain(service)
+
+        XCTAssertEqual(presenter.presentedMessages.map { $0.id }, ["1"])
+    }
+
+    func testAMessageWaitingForTheScreenIsDroppedIfTheReSyncNoLongerOffersIt() {
+        presenter.obstacle = .noSurface
+        let source = ScriptedMessageSource([
+            .success(result([makeCampaign(campaignId: 1)])),
+            .success(result([]))
+        ])
+        let service = makeService(source: source)
+        service.start(); drain(service)
+        XCTAssertEqual(service.deferredMessages.map { $0.campaignId }, [1])
+
+        service.resync(); drain(service)
+        presenter.obstacle = nil
+        service.onDisplayOpportunity(); drain(service)
+
+        XCTAssertTrue(service.deferredMessages.isEmpty, "the new context doesn't offer it")
+        XCTAssertTrue(presenter.presentedMessages.isEmpty)
+    }
+
+    func testARunnerUpTheNewContextDoesNotOfferIsNotPromoted() {
+        let winner = makeCampaign(campaignId: 1, priority: 100, trigger: onX, responseIndex: 0)
+        let source = ScriptedMessageSource([
+            .success(result([winner, makeCampaign(campaignId: 2, priority: 50, trigger: onX, responseIndex: 1)])),
+            .success(result([winner]))
+        ])
+        let service = makeService(source: source)
+        // The context changes while the host is asked about the winner, before its runner-up is promoted
+        service.beforeDisplay = { [unowned service] _ in
+            service.resync()
+            return .show
+        }
+        service.start(); drain(service)
+
+        service.onCustomEvent(name: "x", properties: [:]); drain(service)
+
+        XCTAssertEqual(presenter.presentedMessages.map { $0.id }, ["1"])
+        XCTAssertTrue(service.deferredMessages.isEmpty, "the new context doesn't offer the runner-up")
+    }
+
+    func testAFailedReSyncDoesNotFallBackToTheOldContextsCache() {
+        let payload = try! JSONSerialization.data(withJSONObject: [
+            "messages": [[
+                "campaignId": 1,
+                "messageType": 2,
+                "trigger": ["type": "event", "name": "x", "repeatable": true],
+                "locale": ["message": "Old context"]
+            ]]
+        ])
+        let source = ScriptedMessageSource([
+            .success(SyncResult(campaigns: [makeCampaign(campaignId: 1, trigger: onX)],
+                                cooldown: 0, rawPayload: payload)),
+            .failure(IAMSyncError.retryable(status: 503))
+        ])
+        let service = makeService(source: source, syncRetryDelays: [])
+        service.start(); drain(service)
+        XCTAssertNotNil(store.data(forKey: IAMStoreKey.campaignCache))
+
+        service.resync(); drain(service)
+        XCTAssertNil(store.data(forKey: IAMStoreKey.campaignCache))
+
+        service.onCustomEvent(name: "x", properties: [:]); drain(service)
+        XCTAssertTrue(presenter.presentedMessages.isEmpty)
+    }
+
+    func testAReSyncKeepsTheDisplayHistory() {
+        let (service, _) = startedService([makeCampaign(campaignId: 1, repeatable: false)])
+        presenter.reportShown(); presenter.reportDismissed(); drain(service)
+
+        service.resync(); drain(service)
+        service.onBackground(); drain(service)
+        clock = clock.addingTimeInterval(31)
+        service.onForeground(); drain(service)
+
+        XCTAssertEqual(presenter.presentedMessages.map { $0.id }, ["1"], "a once-ever message stays shown once")
+    }
+
+    func testASyncThatLandsAfterANewerOneIsDropped() {
+        let source = HeldMessageSource()
+        let service = makeService(source: source)
+        service.start(); drain(service)
+        service.resync(); drain(service)
+        XCTAssertEqual(source.held.count, 2)
+
+        source.held[1](.success(result([makeCampaign(campaignId: 2, trigger: onX)])))
+        drain(service)
+        source.held[0](.success(result([makeCampaign(campaignId: 1, trigger: onX)])))
+        drain(service)
+
+        service.onCustomEvent(name: "x", properties: [:]); drain(service)
+        XCTAssertEqual(presenter.presentedMessages.map { $0.id }, ["2"])
+    }
+
+    func testARetryBookedBeforeAReSyncIsDropped() {
+        let source = ScriptedMessageSource([
+            .failure(IAMSyncError.retryable(status: 503)),
+            .success(result([makeCampaign(campaignId: 2, trigger: onX)]))
+        ])
+        // Long enough that the re-sync starts before the retry fires
+        let service = makeService(source: source, syncRetryDelays: [0.2])
+        service.start(); drain(service)
+        service.resync(); drain(service)
+
+        settleRetries(service, for: 0.5)
+
+        XCTAssertEqual(source.fetchCount, 2, "the retry belonged to the sync the re-sync replaced")
+    }
+
+    func testAReSyncsRetryStartsNoSession() {
+        let source = ScriptedMessageSource([
+            .success(result([makeCampaign(campaignId: 1)])),
+            .failure(IAMSyncError.retryable(status: 503)),
+            .success(result([makeCampaign(campaignId: 1)]))
+        ])
+        let service = makeService(source: source)
+        service.start(); drain(service)
+        presenter.reportShown(); presenter.reportDismissed(); drain(service)
+
+        service.resync(); drain(service)
+        settleRetries(service)
+
+        XCTAssertEqual(source.fetchCount, 3, "the failed re-sync is retried")
+        XCTAssertEqual(presenter.presentedMessages.map { $0.id }, ["1"], "retried or not, a re-sync starts no session")
+    }
+
+    func testAReSyncBeforeStartDoesNothing() {
+        let source = StubMessageSource(result: .success(result([makeCampaign()])))
+        let service = makeService(source: source)
+
+        service.resync(); drain(service)
+
+        XCTAssertEqual(source.fetchCount, 0)
+    }
 }
