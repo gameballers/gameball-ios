@@ -16,6 +16,7 @@ public struct ShowProfileRequest {
     public let mobile: String?
     public let email: String?
     public let lang: String?
+    public let widgetContext: WidgetContext?
     public let externalLinkCallback: ((String) -> Void)?
     public let widgetEventCallback: (([String: Any]?) -> Void)?
 
@@ -30,6 +31,7 @@ public struct ShowProfileRequest {
     ///   - mobile: Optional customer mobile number
     ///   - email: Optional customer email address
     ///   - lang: Optional 2-letter language code to use for this widget presentation (e.g., "en", "ar"). When not provided, falls back to the SDK's existing language resolution (customer preferred language, then global preferred language, then device locale)
+    ///   - widgetContext: Optional widget context for this presentation only; without one, items targeted at a context are hidden
     ///   - externalLinkCallback: Optional handler for links tagged gbExternalBrowser=true; when set, the link is delegated to it instead of being opened by the SDK in the system browser
     ///   - widgetEventCallback: Optional handler that receives widget events as a [type, metadata] dictionary posted via window.WidgetEvent.postEvent
     public init(
@@ -42,6 +44,7 @@ public struct ShowProfileRequest {
         mobile: String? = nil,
         email: String? = nil,
         lang: String? = nil,
+        widgetContext: WidgetContext? = nil,
         externalLinkCallback: ((String) -> Void)? = nil,
         widgetEventCallback: (([String: Any]?) -> Void)? = nil
     ) {
@@ -54,6 +57,7 @@ public struct ShowProfileRequest {
         self.mobile = mobile
         self.email = email
         self.lang = lang
+        self.widgetContext = widgetContext
         self.externalLinkCallback = externalLinkCallback
         self.widgetEventCallback = widgetEventCallback
     }

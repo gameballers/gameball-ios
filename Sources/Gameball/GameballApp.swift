@@ -174,6 +174,7 @@ public class GameballApp {
                 widgetUrlPrefix: request.widgetUrlPrefix,
                 mobile: request.mobile,
                 email: request.email,
+                widgetContext: request.widgetContext,
                 externalLinkCallback: request.externalLinkCallback,
                 widgetEventCallback: request.widgetEventCallback,
                 sessionToken: self.sessionToken
@@ -206,7 +207,8 @@ public class GameballApp {
                 "widgetUrlPrefix": request.widgetUrlPrefix,
                 "mobile": request.mobile,
                 "email": request.email,
-                "lang": request.lang
+                "lang": request.lang,
+                "widgetContext": request.widgetContext?.toJson()
             ]))
         }
     }
@@ -363,6 +365,7 @@ public class GameballApp {
         widgetUrlPrefix: String?,
         mobile: String?,
         email: String?,
+        widgetContext: WidgetContext?,
         externalLinkCallback: ((String) -> Void)?,
         widgetEventCallback: (([String: Any]?) -> Void)?,
         sessionToken: String?
@@ -387,6 +390,7 @@ public class GameballApp {
         viewController.widgetApiPrefix = widgetUrlPrefix
         viewController.mobile = mobile
         viewController.email = email
+        viewController.widgetContext = widgetContext?.toJson()
         viewController.externalLinkCallback = externalLinkCallback
         viewController.widgetEventCallback = widgetEventCallback
         viewController.sessionToken = sessionToken

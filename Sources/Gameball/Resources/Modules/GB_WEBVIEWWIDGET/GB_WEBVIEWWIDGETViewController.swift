@@ -25,6 +25,8 @@ class GB_WEBVIEWWIDGETViewController: BaseViewController {
     var pullToDismiss: Bool = false
     var widgetApiPrefix: String?
     var sessionToken: String?
+    /// The widget context as JSON, for this presentation only.
+    var widgetContext: String?
 
     @IBOutlet weak var closeBtnRight: UIButton! {
         didSet {
@@ -102,6 +104,26 @@ class GB_WEBVIEWWIDGETViewController: BaseViewController {
         closeBtnLeft.isHidden = !showCloseBtn || !isRTL
         closeBtnRight.isHidden = !showCloseBtn || isRTL
 
+        guard let encodedURL = widgetURL() else {
+            return
+        }
+
+        webView.navigationDelegate = self
+        setupWidgetEventBridge()
+        print("🌐 Loading URL: \(encodedURL)")
+        webView.load(URLRequest(url: encodedURL))
+
+        webView.allowsBackForwardNavigationGestures = true
+
+        if (pullToDismiss) {
+            let panGesture = UIPanGestureRecognizer(target: self, action: #selector(handlePanGesture(_:)))
+            panGesture.delegate = self
+            webView.scrollView.addGestureRecognizer(panGesture)
+        }
+   }
+
+    /// The widget url, from the properties set before the view loads; apart from viewDidLoad so it can be tested.
+    func widgetURL() -> URL? {
         let baseURL = widgetApiPrefix ?? NetworkManager.shared().widgetUrl
         var urlComponents = URLComponents(string: baseURL)
         var queryItems = [URLQueryItem]()
@@ -135,6 +157,9 @@ class GB_WEBVIEWWIDGETViewController: BaseViewController {
         if let sessionToken = sessionToken, !sessionToken.isEmpty {
             queryItems.append(URLQueryItem(name: "sessionToken", value: sessionToken))
         }
+        if let widgetContext = widgetContext {
+            queryItems.append(URLQueryItem(name: "context", value: widgetContext))
+        }
 
         // Encode each value once, leaving only unreserved characters: queryItems leaves "+" raw, which decodes as a space
         let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
@@ -142,23 +167,8 @@ class GB_WEBVIEWWIDGETViewController: BaseViewController {
             URLQueryItem(name: $0.name, value: $0.value?.addingPercentEncoding(withAllowedCharacters: unreserved))
         }
 
-        guard let encodedURL = urlComponents?.url else {
-            return
-        }
-
-        webView.navigationDelegate = self
-        setupWidgetEventBridge()
-        print("🌐 Loading URL: \(encodedURL)")
-        webView.load(URLRequest(url: encodedURL))
-
-        webView.allowsBackForwardNavigationGestures = true
-
-        if (pullToDismiss) {
-            let panGesture = UIPanGestureRecognizer(target: self, action: #selector(handlePanGesture(_:)))
-            panGesture.delegate = self
-            webView.scrollView.addGestureRecognizer(panGesture)
-        }
-   }
+        return urlComponents?.url
+    }
 
    @objc func handlePanGesture(_ gesture: UIPanGestureRecognizer) {
        let translation = gesture.translation(in: webView.scrollView)
