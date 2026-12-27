@@ -182,18 +182,15 @@ public class GameballApp {
 
             viewController.modalPresentationStyle = presentationStyle
 
-            var rootVC: UIViewController?
-
-            if #available(iOS 13.0, *) {
-                rootVC = UIApplication.shared.connectedScenes
-                    .compactMap { $0 as? UIWindowScene }
-                    .flatMap { $0.windows }
-                    .first { $0.isKeyWindow }?.rootViewController
-            } else {
-                rootVC = UIApplication.shared.keyWindow?.rootViewController
+            // One profile at a time: presenting over an open one would stack a second
+            if let shown = self.presentedWidgetVC, shown.presentingViewController != nil {
+                print("Gameball: showProfile ignored, the profile is already shown")
+                return
             }
 
-            rootVC?.present(viewController, animated: true)
+            // The front-most controller, not the root: UIKit refuses to present from a controller
+            // that is already presenting, so a profile opened from a modal screen never appeared
+            MessageActionRouter.topmostViewController()?.present(viewController, animated: true)
             self.presentedWidgetVC = viewController
 
             // showProfile opens a webview (never hits the backend), so it is invisible server-side — log it here.
