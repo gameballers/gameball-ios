@@ -91,3 +91,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterD
     }
 }
 
+
+/// iOS 27 stops an app at launch unless it adopts the scene lifecycle. UIKit builds the window from
+/// the Main storyboard named in Info.plist's scene manifest and hands it to this delegate.
+class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+    var window: UIWindow?
+}

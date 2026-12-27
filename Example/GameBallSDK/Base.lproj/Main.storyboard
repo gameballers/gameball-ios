@@ -112,7 +112,7 @@
                                                                 <state key="normal" title="Button"/>
                                                                 <buttonConfiguration key="configuration" style="plain" title="Launch Widget"/>
                                                                 <connections>
-                                                                    <action selector="didTapLaunch:" destination="0ZL-Da-Ypn" eventType="touchUpInside" id="nWE-cm-2Ik"/>
+                                                                    <action selector="didTapLaunchWidget:" destination="0ZL-Da-Ypn" eventType="touchUpInside" id="nWE-cm-2Ik"/>
                                                                 </connections>
                                                             </button>
                                                             <button opaque="NO" contentMode="scaleToFill" enabled="NO" contentHorizontalAlignment="center" contentVerticalAlignment="center" buttonType="system" lineBreakMode="middleTruncation" translatesAutoresizingMaskIntoConstraints="NO" id="SxN-yh-i8b">
@@ -165,8 +165,8 @@
                         <outlet property="launchWidgetBtn" destination="CkB-bg-SoS" id="RQU-7x-tGX"/>
                         <outlet property="openDetailTextField" destination="4XX-nB-WpQ" id="pzY-ZO-Bzc"/>
                         <outlet property="platformTextField" destination="tQD-sx-5bc" id="GHp-ZY-1ld"/>
-                        <outlet property="playerAttributesTextView" destination="VOj-2Q-dtt" id="6HH-hI-IIP"/>
-                        <outlet property="playerIdTextField" destination="pKo-Jn-2sH" id="YNf-wU-j3B"/>
+                        <outlet property="customerAttributesTextView" destination="VOj-2Q-dtt" id="6HH-hI-IIP"/>
+                        <outlet property="customerIdTextField" destination="pKo-Jn-2sH" id="YNf-wU-j3B"/>
                         <outlet property="shopTextField" destination="K83-ct-7WJ" id="zJq-h3-ZK5"/>
                         <outlet property="trackEventBtn" destination="SxN-yh-i8b" id="vcl-tE-Oyf"/>
                         <outlet property="widgetUrlTextField" destination="kkY-jG-Opm" id="a0Y-0f-qX6"/>

@@ -40,7 +40,8 @@ class ViewController: UIViewController {
     private func setupUI() {
         // Disable buttons until SDK is initialized
         launchWidgetBtn.isEnabled = false
-        launchGuestWidgetBtn.isEnabled = true // Guest mode doesn't require initialization
+        // Not connected in Main.storyboard, so it may be nil
+        launchGuestWidgetBtn?.isEnabled = true // Guest mode doesn't require initialization
         trackEventBtn.isEnabled = false
 
         // Set placeholder values for demo
@@ -50,6 +51,17 @@ class ViewController: UIViewController {
         shopTextField.placeholder = "Optional"
         platformTextField.placeholder = "iOS"
         openDetailTextField.placeholder = "rewards, achievements, etc."
+
+        // Widget context (v4.2.0+): showProfile and in-app messaging with a context
+        let widgetContextBtn = UIButton(type: .system, primaryAction: UIAction(title: "Widget context") { [weak self] _ in
+            self?.present(UINavigationController(rootViewController: WidgetContextViewController()), animated: true)
+        })
+        widgetContextBtn.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(widgetContextBtn)
+        NSLayoutConstraint.activate([
+            widgetContextBtn.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 4),
+            widgetContextBtn.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16)
+        ])
     }
 
     // MARK: - Actions
